@@ -11,10 +11,40 @@ async function attachCrawlerEvasion(context) {
 }
 
 /**
- * First same-site link to /products/ (any locale prefix in path).
- * Rejects other hosts so Google Shopping etc. (still containing "/products/") is never followed.
- * www vs non-www: normalised so the primary domain redirect still matches in-DOM links.
+ * In DOM order: first same-site /products/… or /collections/… (listing, not a combined path).
+ * Product wins if it appears before a collection; otherwise the first of either type drives the next step.
  */
+async function firstProductOrCollectionInOrder(page) {
+  return page.evaluate(() => {
+    const origin = window.location.origin;
+    const pageHost = new URL(origin).hostname;
+    const norm = h => h.replace(/^www\./, "").toLowerCase();
+    const isOurSite = u => norm(u.hostname) === norm(pageHost);
+
+    for (const a of document.querySelectorAll("a[href]")) {
+      const raw = a.getAttribute("href");
+      if (!raw || raw === "#" || raw.startsWith("javascript:") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
+        continue;
+      }
+      let u;
+      try {
+        u = new URL(raw, origin);
+      } catch (e) {
+        continue;
+      }
+      if (!isOurSite(u)) continue;
+      if (u.pathname.includes("/products/")) {
+        return { kind: "product", href: u.href };
+      }
+      if (u.pathname.includes("/collections/") && !u.pathname.includes("/products/")) {
+        return { kind: "collection", href: u.href };
+      }
+    }
+    return null;
+  });
+}
+
+/** First same-site link to a product on the current page (e.g. on a collection PLP). */
 async function firstProductUrlOnPage(page) {
   return page.evaluate(() => {
     const origin = window.location.origin;
@@ -35,33 +65,6 @@ async function firstProductUrlOnPage(page) {
       }
       if (!isOurSite(u)) continue;
       if (u.pathname.includes("/products/")) return u.href;
-    }
-    return null;
-  });
-}
-
-/** First same-site link to a collection listing (not a product URL). */
-async function firstCollectionUrlOnPage(page) {
-  return page.evaluate(() => {
-    const origin = window.location.origin;
-    const pageHost = new URL(origin).hostname;
-    const norm = h => h.replace(/^www\./, "").toLowerCase();
-    const isOurSite = u => norm(u.hostname) === norm(pageHost);
-
-    for (const a of document.querySelectorAll("a[href]")) {
-      const raw = a.getAttribute("href");
-      if (!raw || raw === "#" || raw.startsWith("javascript:") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
-        continue;
-      }
-      let u;
-      try {
-        u = new URL(raw, origin);
-      } catch (e) {
-        continue;
-      }
-      if (!isOurSite(u)) continue;
-      if (u.pathname.includes("/products/")) continue;
-      if (u.pathname.includes("/collections/")) return u.href;
     }
     return null;
   });
@@ -156,7 +159,7 @@ function extractPdpInPage() {
   const title = titleEl ? textSnap(titleEl) : null;
 
   const priceEl = main.querySelector(
-    ".price .money, span.money, .product__info-wrapper .price, [data-product-price]"
+    ".price, .money, span.money, .product__info-wrapper .price, [data-product-price]"
   );
   const price = priceEl ? textSnap(priceEl) : null;
 
@@ -186,19 +189,6 @@ async function extractPdpPage(page) {
 }
 
 async function runCrawler(shopUrl) {
-  const normalized = String(shopUrl || "")
-    .trim()
-    .replace(/\/$/, "");
-  if (!normalized) {
-    return {
-      ok: false,
-      error: "Empty shopUrl",
-      shopUrl: null,
-      pdpUrl: null,
-      pdp: null,
-      atc: null,
-    };
-  }
 
   const browser = await chromium.launch({
     headless: process.env.CRAWLER_HEADLESS === "1",
@@ -214,30 +204,40 @@ async function runCrawler(shopUrl) {
     await attachCrawlerEvasion(context);
 
     const page = await context.newPage();
-    await page.goto(normalized, gotoOpts);
+    await page.goto(shopUrl, gotoOpts);
     const landed = page.url();
     if (/google\./.test(landed)) {
       return {
         ok: false,
         error: "Landed on Google — this store’s bot/IP guard blocked automation. If this persists, try a residential network or a non-headless run with a normal Chrome profile.",
-        shopUrl: normalized,
+        shopUrl: shopUrl,
         pdpUrl: null,
         pdp: null,
         atc: null,
         landedOn: landed,
       };
     }
+    /*
+      Why scroll: a lot of shop themes only load or wire up content when it’s in (or near) the viewport. The first screen might be hero, promos, and nav, while product or collection links sit further down. If you never scroll, those nodes may not exist yet, or you only see the top of the DOM and miss the first useful /products/ or /collections/ link the crawler looks for.
+
+      What this line does: jump to document.body.scrollHeight (bottom of the page) so lazy sections can render, then sleep(200) gives the page a moment to finish any follow-up requests or DOM updates.
+
+      It’s a cheap “wake the page up” step for discovery; it’s not required for every site, but it helps on long homepages and lazy-loaded layouts.
+
+    */
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await sleep(200);
 
-    let pdpUrl = await firstProductUrlOnPage(page);
+    const first = await firstProductOrCollectionInOrder(page);
+    let pdpUrl = null;
     let collectionFallbackUrl = null;
 
-    if (!pdpUrl) {
-      const collectionUrl = await firstCollectionUrlOnPage(page);
-      if (collectionUrl) {
-        collectionFallbackUrl = collectionUrl;
-        await page.goto(collectionUrl, gotoOpts);
+    if (first) {
+      if (first.kind === "product") {
+        pdpUrl = first.href;
+      } else {
+        collectionFallbackUrl = first.href;
+        await page.goto(collectionFallbackUrl, gotoOpts);
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         await sleep(200);
         pdpUrl = await firstProductUrlOnPage(page);
@@ -247,7 +247,7 @@ async function runCrawler(shopUrl) {
     if (!pdpUrl) {
       return {
         ok: true,
-        shopUrl: normalized,
+        shopUrl: shopUrl,
         pdpUrl: null,
         pdp: null,
         atc: null,
@@ -262,7 +262,7 @@ async function runCrawler(shopUrl) {
     if (!raw.mainBlock) {
       return {
         ok: true,
-        shopUrl: normalized,
+        shopUrl: shopUrl,
         pdpUrl: page.url(),
         pdp: null,
         atc: null,
@@ -283,7 +283,7 @@ async function runCrawler(shopUrl) {
 
     return {
       ok: true,
-      shopUrl: normalized,
+      shopUrl: shopUrl,
       pdpUrl: page.url(),
       pdp,
       atc,
