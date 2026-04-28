@@ -20,27 +20,51 @@ async function firstProductOrCollectionInOrder(page) {
     const pageHost = new URL(origin).hostname;
     const norm = h => h.replace(/^www\./, "").toLowerCase();
     const isOurSite = u => norm(u.hostname) === norm(pageHost);
-
-    for (const a of document.querySelectorAll("a[href]")) {
-      const raw = a.getAttribute("href");
-      if (!raw || raw === "#" || raw.startsWith("javascript:") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
-        continue;
-      }
-      let u;
-      try {
-        u = new URL(raw, origin);
-      } catch (e) {
-        continue;
-      }
-      if (!isOurSite(u)) continue;
-      if (u.pathname.includes("/products/")) {
-        return { kind: "product", href: u.href };
-      }
-      if (u.pathname.includes("/collections/") && !u.pathname.includes("/products/")) {
-        return { kind: "collection", href: u.href };
-      }
+    const roots = [];
+    const seenRoots = new Set();
+    const seenUrls = new Set();
+    const addRoot = el => {
+      if (!el || seenRoots.has(el)) return;
+      seenRoots.add(el);
+      roots.push(el);
+    };
+    for (const el of document.querySelectorAll('[id*="main" i], [class*="main" i], main')) {
+      addRoot(el);
     }
-    return null;
+
+    const scanAnchors = anchors => {
+      for (const a of anchors) {
+        const raw = a.getAttribute("href");
+        if (!raw || raw === "#" || raw.startsWith("javascript:") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
+          continue;
+        }
+        let u;
+        try {
+          u = new URL(raw, origin);
+        } catch (e) {
+          continue;
+        }
+        if (!isOurSite(u)) continue;
+        const key = u.href;
+        if (seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        if (u.pathname.includes("/products/")) {
+          return { kind: "product", href: u.href };
+        }
+        if (u.pathname.includes("/collections/") && !u.pathname.includes("/products/")) {
+          return { kind: "collection", href: u.href };
+        }
+      }
+      return null;
+    };
+
+    for (const root of roots) {
+      const found = scanAnchors(root.querySelectorAll("a[href]"));
+      if (found) return found;
+    }
+
+    // Fallback to old behaviour: full-document anchor scan in DOM order.
+    return scanAnchors(document.querySelectorAll("a[href]"));
   });
 }
 
@@ -51,22 +75,46 @@ async function firstProductUrlOnPage(page) {
     const pageHost = new URL(origin).hostname;
     const norm = h => h.replace(/^www\./, "").toLowerCase();
     const isOurSite = u => norm(u.hostname) === norm(pageHost);
-
-    for (const a of document.querySelectorAll("a[href]")) {
-      const raw = a.getAttribute("href");
-      if (!raw || raw === "#" || raw.startsWith("javascript:") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
-        continue;
-      }
-      let u;
-      try {
-        u = new URL(raw, origin);
-      } catch (e) {
-        continue;
-      }
-      if (!isOurSite(u)) continue;
-      if (u.pathname.includes("/products/")) return u.href;
+    const roots = [];
+    const seenRoots = new Set();
+    const seenUrls = new Set();
+    const addRoot = el => {
+      if (!el || seenRoots.has(el)) return;
+      seenRoots.add(el);
+      roots.push(el);
+    };
+    for (const el of document.querySelectorAll('[id*="main" i], [class*="main" i], main')) {
+      addRoot(el);
     }
-    return null;
+
+    const scanForProduct = anchors => {
+      for (const a of anchors) {
+        const raw = a.getAttribute("href");
+        if (!raw || raw === "#" || raw.startsWith("javascript:") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
+          continue;
+        }
+        let u;
+        try {
+          u = new URL(raw, origin);
+        } catch (e) {
+          continue;
+        }
+        if (!isOurSite(u)) continue;
+        const key = u.href;
+        if (seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        if (u.pathname.includes("/products/")) return u.href;
+      }
+      return null;
+    };
+
+    for (const root of roots) {
+      const found = scanForProduct(root.querySelectorAll("a[href]"));
+      if (found) return found;
+    }
+
+    // Fallback to old behaviour: full-document anchor scan in DOM order.
+    return scanForProduct(document.querySelectorAll("a[href]"));
   });
 }
 
@@ -295,7 +343,7 @@ async function runCrawler(shopUrl) {
 }
 
 if (require.main === module) {
-  const u = process.argv[2] || "https://bm11uy-eh.myshopify.com";
+  const u = process.argv[2] || "https://shizuripillows.myshopify.com";
   runCrawler(u).then(d => console.log(JSON.stringify(d, null, 2)));
 }
 

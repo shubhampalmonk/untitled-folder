@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-const defaultUrl = "https://bm11uy-eh.myshopify.com";
+const defaultUrl = "https://shizuripillows.myshopify.com";
 
 function textSnapToStyle(s) {
   if (!s) return {};
@@ -8,7 +8,9 @@ function textSnapToStyle(s) {
     color: s.color,
     backgroundColor: s.background,
     backgroundImage:
-      s.backgroundImage && s.backgroundImage !== "none" && s.backgroundImage !== "initial"
+      s.backgroundImage &&
+      s.backgroundImage !== "none" &&
+      s.backgroundImage !== "initial"
         ? s.backgroundImage
         : undefined,
     fontFamily: s.fontFamily,
@@ -37,7 +39,9 @@ function productAreaStyle(s) {
   return {
     backgroundColor: s.background,
     backgroundImage:
-      s.backgroundImage && s.backgroundImage !== "none" && s.backgroundImage !== "initial"
+      s.backgroundImage &&
+      s.backgroundImage !== "none" &&
+      s.backgroundImage !== "initial"
         ? s.backgroundImage
         : undefined,
     color: s.color,
@@ -133,9 +137,13 @@ export default function App() {
       <header className="app-header">
         <h1>PDP copy vs store styles</h1>
         <p>
-          Main block: <code className="inline">[id^=&quot;shopify-section&quot;][id*=&quot;main&quot;]</code>. Inside:{" "}
-          <code className="inline">h1</code>, price
-          (first <code className="inline">.price .money</code> / <code className="inline">span.money</code> / …),{" "}
+          Main block:{" "}
+          <code className="inline">
+            [id^=&quot;shopify-section&quot;][id*=&quot;main&quot;]
+          </code>
+          . Inside: <code className="inline">h1</code>, price (first{" "}
+          <code className="inline">.price .money</code> /{" "}
+          <code className="inline">span.money</code> / …),{" "}
           <code className="inline">form[action*=&quot;/cart/add&quot;]</code> +{" "}
           <code className="inline">button|input[type=submit]</code>.
         </p>
@@ -143,8 +151,8 @@ export default function App() {
           <input
             type="url"
             value={url}
-            onChange={e => setUrl(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && run()}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && run()}
             placeholder="https://store.myshopify.com"
             aria-label="Store URL"
           />
@@ -155,11 +163,20 @@ export default function App() {
         {err ? <p className="status err">{err}</p> : null}
         {data && !err && !loading ? (
           <p className="status">
-            {data.pdpUrl && <><span className="status-label">Page</span> {data.pdpUrl}</>}
+            {data.pdpUrl && (
+              <>
+                <span className="status-label">Page</span> {data.pdpUrl}
+              </>
+            )}
             {data.collectionFallbackUrl ? (
-              <span className="status-note"> · Via collection: {data.collectionFallbackUrl}</span>
+              <span className="status-note">
+                {" "}
+                · Via collection: {data.collectionFallbackUrl}
+              </span>
             ) : null}
-            {data.note ? <span className="status-note"> — {data.note}</span> : null}
+            {data.note ? (
+              <span className="status-note"> — {data.note}</span>
+            ) : null}
           </p>
         ) : null}
       </header>
@@ -169,7 +186,9 @@ export default function App() {
           <div className="compare">
             <section className="compare-panel compare-plain">
               <h2>Strings from the DOM</h2>
-              <p className="compare-hint">Use this to check we read the same text the page shows.</p>
+              <p className="compare-hint">
+                Use this to check we read the same text the page shows.
+              </p>
               <dl className="dom-dl">
                 <dt>Title (h1)</dt>
                 <dd>
@@ -188,37 +207,62 @@ export default function App() {
 
             <section className="compare-panel compare-styled">
               <h2>Same strings + captured computed styles</h2>
-              <p className="compare-hint">This block uses only the JSON values below — compare to the live product page.</p>
-              <div className="styled-box" style={productAreaStyle(pdp.productArea)}>
+              <p className="compare-hint">
+                This block uses only the JSON values below — compare to the live
+                product page.
+              </p>
+              <div
+                className="styled-box"
+                style={productAreaStyle(pdp.productArea)}
+              >
                 {pdp.title && (
                   <h1 className="preview-h1" style={textSnapToStyle(pdp.title)}>
                     {titleText || ""}
                   </h1>
                 )}
-                {!pdp.title && <p className="compare-miss">No h1 in main block</p>}
+                {!pdp.title && (
+                  <p className="compare-miss">No h1 in main block</p>
+                )}
 
                 {pdp.price && (
-                  <p className="preview-price" style={textSnapToStyle(pdp.price)}>
+                  <p
+                    className="preview-price"
+                    style={textSnapToStyle(pdp.price)}
+                  >
                     {priceText || ""}
                   </p>
                 )}
-                {!pdp.price && <p className="compare-miss">No price node matched</p>}
+                {!pdp.price && (
+                  <p className="compare-miss">No price node matched</p>
+                )}
 
                 {atc && (
                   <div className="preview-cta">
-                    <button type="button" className="preview-atc" style={atcToStyle(atc)} disabled={atc.disabled}>
+                    <button
+                      type="button"
+                      className="preview-atc"
+                      style={atcToStyle(atc)}
+                      disabled={atc.disabled}
+                    >
                       {atcText}
                     </button>
                   </div>
                 )}
-                {!atc && <p className="compare-miss">No add-to-cart submit in main block</p>}
+                {!atc && (
+                  <p className="compare-miss">
+                    No add-to-cart submit in main block
+                  </p>
+                )}
               </div>
             </section>
           </div>
         ) : data && !pdp ? (
           <p className="pdp-empty">{data.note || "No PDP data."}</p>
         ) : (
-          <p className="pdp-empty">Run a load to pull text and styles from the first product page we can open.</p>
+          <p className="pdp-empty">
+            Run a load to pull text and styles from the first product page we
+            can open.
+          </p>
         )}
 
         {data ? (
