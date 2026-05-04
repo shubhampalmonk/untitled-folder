@@ -236,10 +236,89 @@ async function extractPdpPage(page) {
   return page.evaluate(extractPdpInPage);
 }
 
-async function runCrawler(shopUrl) {
+async function unlockStorefrontIfNeeded(page, storefrontPassword) {
+  const url = page.url();
+  if (!/\/password(?:[/?#]|$)/i.test(url)) {
+    return { required: false, unlocked: false, url };
+  }
+
+  const passwordInput = page.locator("input[type='password']").first();
+  if ((await passwordInput.count()) === 0) {
+    return {
+      required: true,
+      unlocked: false,
+      url,
+      error: "Password page detected, but no password input found.",
+    };
+  }
+
+  if (!storefrontPassword) {
+    return {
+      required: true,
+      unlocked: false,
+      url,
+      error:
+        "Storefront password page detected. Provide SHOP_STOREFRONT_PASSWORD (or SHOP_PASSWORD).",
+    };
+  }
+
+  await passwordInput.fill(storefrontPassword);
+
+  const form = passwordInput.locator("xpath=ancestor::form[1]");
+  let submit = null;
+  if ((await form.count()) > 0) {
+    submit = form
+      .locator("button[type='submit'], input[type='submit']")
+      .first();
+  } else {
+    submit = page
+      .locator("button[type='submit'], input[type='submit']")
+      .first();
+  }
+
+  if ((await submit.count()) === 0) {
+    return {
+      required: true,
+      unlocked: false,
+      url,
+      error: "Password input found, but no submit button found.",
+    };
+  }
+
+  await submit.click({ timeout: 10_000 });
+
+  try {
+    await page.waitForFunction(
+      () => !/\/password(?:[/?#]|$)/i.test(window.location.href),
+      { timeout: 15_000 }
+    );
+  } catch (e) {
+    // no-op: we still report current URL below
+  }
+
+  const afterUrl = page.url();
+  const unlocked = !/\/password(?:[/?#]|$)/i.test(afterUrl);
+  if (!unlocked) {
+    return {
+      required: true,
+      unlocked: false,
+      url,
+      afterUrl,
+      error: "Password submit attempted, but still on password page.",
+    };
+  }
+
+  return { required: true, unlocked: true, url, afterUrl };
+}
+
+async function runCrawler(shopUrl, opts = {}) {
+  const storefrontPassword =
+    opts.storefrontPassword ||
+    process.env.SHOP_STOREFRONT_PASSWORD ||
+    process.env.SHOP_PASSWORD;
 
   const browser = await chromium.launch({
-    headless: process.env.CRAWLER_HEADLESS === "1",
+    headless: true,
     args: ["--disable-blink-features=AutomationControlled"],
   });
 
@@ -253,6 +332,21 @@ async function runCrawler(shopUrl) {
 
     const page = await context.newPage();
     await page.goto(shopUrl, gotoOpts);
+    const passwordGate = await unlockStorefrontIfNeeded(
+      page,
+      storefrontPassword
+    );
+    if (passwordGate.error) {
+      return {
+        ok: false,
+        error: passwordGate.error,
+        shopUrl: shopUrl,
+        pdpUrl: null,
+        pdp: null,
+        atc: null,
+        passwordGate,
+      };
+    }
     const landed = page.url();
     if (/google\./.test(landed)) {
       return {
@@ -273,7 +367,13 @@ async function runCrawler(shopUrl) {
       It’s a cheap “wake the page up” step for discovery; it’s not required for every site, but it helps on long homepages and lazy-loaded layouts.
 
     */
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.evaluate(() => {
+      const h =
+        document.body?.scrollHeight ||
+        document.documentElement?.scrollHeight ||
+        0;
+      window.scrollTo(0, h);
+    });
     await sleep(200);
 
     const first = await firstProductOrCollectionInOrder(page);
@@ -286,7 +386,13 @@ async function runCrawler(shopUrl) {
       } else {
         collectionFallbackUrl = first.href;
         await page.goto(collectionFallbackUrl, gotoOpts);
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.evaluate(() => {
+          const h =
+            document.body?.scrollHeight ||
+            document.documentElement?.scrollHeight ||
+            0;
+          window.scrollTo(0, h);
+        });
         await sleep(200);
         pdpUrl = await firstProductUrlOnPage(page);
       }
@@ -335,6 +441,7 @@ async function runCrawler(shopUrl) {
       pdpUrl: page.url(),
       pdp,
       atc,
+      ...(passwordGate.required ? { passwordGate } : {}),
       ...(collectionFallbackUrl ? { collectionFallbackUrl } : {}),
     };
   } finally {
@@ -343,8 +450,9 @@ async function runCrawler(shopUrl) {
 }
 
 if (require.main === module) {
-  const u = process.argv[2] || "https://shizuripillows.myshopify.com";
-  runCrawler(u).then(d => console.log(JSON.stringify(d, null, 2)));
+  const u = process.argv[2] || "https://shubhammonktest.myshopify.com";
+  const storefrontPassword = process.argv[3] || process.env.SHOP_STOREFRONT_PASSWORD || process.env.SHOP_PASSWORD;
+  runCrawler(u, { storefrontPassword }).then(d => console.log(JSON.stringify(d, null, 2)));
 }
 
 module.exports = { runCrawler, extractPdpPage };

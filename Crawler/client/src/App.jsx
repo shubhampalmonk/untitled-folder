@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-const defaultUrl = "https://shizuripillows.myshopify.com";
+const defaultUrl = "https://shubhammonktest.myshopify.com";
 
 function textSnapToStyle(s) {
   if (!s) return {};
@@ -95,6 +95,7 @@ function DomValue({ value }) {
 
 export default function App() {
   const [url, setUrl] = useState(defaultUrl);
+  const [storefrontPassword, setStorefrontPassword] = useState("shubhammonktest");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -111,7 +112,10 @@ export default function App() {
       const res = await fetch("/api/crawl", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopUrl: url.trim() }),
+        body: JSON.stringify({
+          shopUrl: url.trim(),
+          storefrontPassword: storefrontPassword.trim() || undefined,
+        }),
       });
       const j = await res.json();
       if (!res.ok) {
@@ -155,6 +159,14 @@ export default function App() {
             onKeyDown={(e) => e.key === "Enter" && run()}
             placeholder="https://store.myshopify.com"
             aria-label="Store URL"
+          />
+          <input
+            type="text"
+            value={storefrontPassword}
+            onChange={(e) => setStorefrontPassword(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && run()}
+            placeholder="Storefront password (optional)"
+            aria-label="Storefront password"
           />
           <button type="button" onClick={run} disabled={loading}>
             {loading ? "Loading…" : "Load"}

@@ -12,11 +12,12 @@ app.use(express.json({ limit: "2mb" }));
 
 app.post("/api/crawl", async (req, res) => {
   const shopUrl = req.body?.shopUrl || req.body?.url;
+  const storefrontPassword = req.body?.storefrontPassword || req.body?.password;
   if (!shopUrl || !String(shopUrl).trim()) {
     return res.status(400).json({ ok: false, error: "Missing shopUrl" });
   }
   try {
-    const data = await runCrawler(shopUrl);
+    const data = await runCrawler(shopUrl, { storefrontPassword });
     if (data && data.ok === false) {
       return res.status(400).json(data);
     }
